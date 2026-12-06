@@ -1,0 +1,6 @@
+{
+  "name": "Daymark",
+  "description": "Private daily diary for tracking mood, activities, exercise, meals, and photos with local encryption, offline sync, PDF reports, and cloud backup.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

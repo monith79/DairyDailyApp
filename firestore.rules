@@ -1,0 +1,339 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global hardened helper primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateId(id) {
+      return id is string && id.size() == 10 && id.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function hasParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function hasParentEntry(userId, entryId) {
+      return exists(/databases/$(database)/documents/users/$(userId)/entries/$(entryId));
+    }
+
+    // Validation Blueprint: UserProfile
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+        'uid',
+        'displayName',
+        'vaultEnabled',
+        'vaultSalt',
+        'vaultVerifier',
+        'dailyCalorieGoal',
+        'dailyWaterGoal',
+        'dailyExerciseGoal',
+        'createdAt',
+        'updatedAt'
+      ]) && data.keys().hasOnly([
+        'uid',
+        'displayName',
+        'vaultEnabled',
+        'vaultSalt',
+        'vaultVerifier',
+        'dailyCalorieGoal',
+        'dailyWaterGoal',
+        'dailyExerciseGoal',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.uid is string && data.uid == request.auth.uid && isValidId(data.uid) &&
+      data.displayName is string && data.displayName.size() <= 100 &&
+      data.vaultEnabled is bool &&
+      data.vaultSalt is string && data.vaultSalt.size() <= 64 &&
+      data.vaultVerifier is string && data.vaultVerifier.size() <= 256 &&
+      data.dailyCalorieGoal is number && data.dailyCalorieGoal >= 500 && data.dailyCalorieGoal <= 10000 &&
+      data.dailyWaterGoal is number && data.dailyWaterGoal >= 1 && data.dailyWaterGoal <= 30 &&
+      data.dailyExerciseGoal is number && data.dailyExerciseGoal >= 5 && data.dailyExerciseGoal <= 600 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: DiaryEntry
+    function isValidDiaryEntry(data) {
+      return data.keys().hasAll([
+        'userId',
+        'date',
+        'moodScore',
+        'moodLabel',
+        'exerciseMinutes',
+        'caloriesIn',
+        'caloriesOut',
+        'waterGlasses',
+        'activityCount',
+        'photoCount',
+        'isEncrypted',
+        'encryptedData',
+        'encryptedIv',
+        'title',
+        'notes',
+        'moodCheckins',
+        'activities',
+        'exercises',
+        'meals',
+        'createdAt',
+        'updatedAt'
+      ]) && data.keys().hasOnly([
+        'userId',
+        'date',
+        'moodScore',
+        'moodLabel',
+        'exerciseMinutes',
+        'caloriesIn',
+        'caloriesOut',
+        'waterGlasses',
+        'activityCount',
+        'photoCount',
+        'isEncrypted',
+        'encryptedData',
+        'encryptedIv',
+        'title',
+        'notes',
+        'moodCheckins',
+        'activities',
+        'exercises',
+        'meals',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.userId is string && data.userId == request.auth.uid && isValidId(data.userId) &&
+      isValidDateId(data.date) &&
+      data.moodScore is number && data.moodScore >= 0 && data.moodScore <= 5 &&
+      data.moodLabel is string && data.moodLabel.size() <= 32 &&
+      data.exerciseMinutes is number && data.exerciseMinutes >= 0 && data.exerciseMinutes <= 1440 &&
+      data.caloriesIn is number && data.caloriesIn >= 0 && data.caloriesIn <= 25000 &&
+      data.caloriesOut is number && data.caloriesOut >= 0 && data.caloriesOut <= 15000 &&
+      data.waterGlasses is number && data.waterGlasses >= 0 && data.waterGlasses <= 50 &&
+      data.activityCount is number && data.activityCount >= 0 && data.activityCount <= 50 &&
+      data.photoCount is number && data.photoCount >= 0 && data.photoCount <= 4 &&
+      data.isEncrypted is bool &&
+      data.encryptedData is string && data.encryptedData.size() <= 80000 &&
+      data.encryptedIv is string && data.encryptedIv.size() <= 64 &&
+      data.title is string && data.title.size() <= 200 &&
+      data.notes is string && data.notes.size() <= 10000 &&
+      data.moodCheckins is list && data.moodCheckins.size() <= 20 && (data.moodCheckins.size() == 0 || data.moodCheckins[0] is map) &&
+      data.activities is list && data.activities.size() <= 30 && (data.activities.size() == 0 || data.activities[0] is map) &&
+      data.exercises is list && data.exercises.size() <= 20 && (data.exercises.size() == 0 || data.exercises[0] is map) &&
+      data.meals is list && data.meals.size() <= 20 && (data.meals.size() == 0 || data.meals[0] is map) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: DiaryPhoto
+    function isValidDiaryPhoto(data) {
+      return data.keys().hasAll([
+        'userId',
+        'entryId',
+        'isEncrypted',
+        'dataUrl',
+        'encryptedData',
+        'encryptedIv',
+        'caption',
+        'createdAt',
+        'updatedAt'
+      ]) && data.keys().hasOnly([
+        'userId',
+        'entryId',
+        'isEncrypted',
+        'dataUrl',
+        'encryptedData',
+        'encryptedIv',
+        'caption',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.userId is string && data.userId == request.auth.uid && isValidId(data.userId) &&
+      isValidDateId(data.entryId) &&
+      data.isEncrypted is bool &&
+      data.dataUrl is string && data.dataUrl.size() <= 260000 &&
+      data.encryptedData is string && data.encryptedData.size() <= 360000 &&
+      data.encryptedIv is string && data.encryptedIv.size() <= 64 &&
+      data.caption is string && data.caption.size() <= 300 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Collection 1: Private User Profiles (PII-isolated, strictly owner-only, no list)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Update display name and wellness goals
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'dailyCalorieGoal',
+            'dailyWaterGoal',
+            'dailyExerciseGoal',
+            'updatedAt'
+          ]) ||
+          // Action 2: Configure or disable zero-knowledge encryption vault
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'vaultEnabled',
+            'vaultSalt',
+            'vaultVerifier',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+
+      // Collection 2: Daily Diary Entries
+      match /entries/{entryId} {
+        allow get: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidDateId(entryId) &&
+          hasParentUser(userId);
+
+        allow list: if isOwner(userId) &&
+          resource.data.userId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidDateId(entryId) &&
+          isValidDiaryEntry(incoming()) &&
+          incoming().userId == userId &&
+          incoming().date == entryId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasParentUser(userId);
+
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidDateId(entryId) &&
+          isValidDiaryEntry(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().date == existing().date &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          hasParentUser(userId) && (
+            // Action 1: Edit diary log content, metrics, or encrypted payload
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'moodScore',
+              'moodLabel',
+              'exerciseMinutes',
+              'caloriesIn',
+              'caloriesOut',
+              'waterGlasses',
+              'activityCount',
+              'photoCount',
+              'isEncrypted',
+              'encryptedData',
+              'encryptedIv',
+              'title',
+              'notes',
+              'moodCheckins',
+              'activities',
+              'exercises',
+              'meals',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidDateId(entryId) &&
+          hasParentUser(userId);
+
+        // Collection 3: Diary Photo Attachments
+        match /photos/{photoId} {
+          allow get: if isOwner(userId) &&
+            isValidId(userId) &&
+            isValidDateId(entryId) &&
+            isValidId(photoId) &&
+            hasParentEntry(userId, entryId);
+
+          allow list: if isOwner(userId) &&
+            resource.data.userId == request.auth.uid &&
+            resource.data.entryId == entryId;
+
+          allow create: if isVerifiedOwner(userId) &&
+            isValidId(userId) &&
+            isValidDateId(entryId) &&
+            isValidId(photoId) &&
+            isValidDiaryPhoto(incoming()) &&
+            incoming().userId == userId &&
+            incoming().entryId == entryId &&
+            incoming().createdAt == request.time &&
+            incoming().updatedAt == request.time &&
+            hasParentEntry(userId, entryId);
+
+          allow update: if isVerifiedOwner(userId) &&
+            isValidId(userId) &&
+            isValidDateId(entryId) &&
+            isValidId(photoId) &&
+            isValidDiaryPhoto(incoming()) &&
+            incoming().userId == existing().userId &&
+            incoming().entryId == existing().entryId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            hasParentEntry(userId, entryId) && (
+              // Action 1: Update caption or re-encrypt photo payload
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'isEncrypted',
+                'dataUrl',
+                'encryptedData',
+                'encryptedIv',
+                'caption',
+                'updatedAt'
+              ])
+            );
+
+          allow delete: if isVerifiedOwner(userId) &&
+            isValidId(userId) &&
+            isValidDateId(entryId) &&
+            isValidId(photoId) &&
+            hasParentEntry(userId, entryId);
+        }
+      }
+    }
+  }
+}
